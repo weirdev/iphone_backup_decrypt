@@ -92,6 +92,21 @@ class EncryptedBackup:
     def __del__(self):
         self._cleanup()
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()
+
+    def close(self):
+        """
+        Close the decrypted Manifest database and delete its temporary copy.
+
+        Safe to call more than once. The backup can still be used afterwards; the Manifest
+        database will be decrypted again when next needed.
+        """
+        self._cleanup()
+
     def _cleanup(self):
         # If initialisation never finished, nothing to clean up:
         if not (hasattr(self, '_temp_manifest_db_conn') and hasattr(self, '_temp_decrypted_manifest_db_path')):
@@ -100,8 +115,11 @@ class EncryptedBackup:
         try:
             if self._temp_manifest_db_conn is not None:
                 self._temp_manifest_db_conn.close()
+                self._temp_manifest_db_conn = None
             if self._temporary_folder is not None:
-                shutil.rmtree(self._temporary_folder)
+                if os.path.exists(self._temporary_folder):
+                    shutil.rmtree(self._temporary_folder)
+                self._temporary_folder = None
         except Exception:
             print("WARN: Cleanup failed. You may want to delete the decrypted temporary file found at:")
             print(f"    '{self._temp_decrypted_manifest_db_path}'")
