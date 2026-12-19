@@ -72,6 +72,13 @@ backup.extract_files(**MatchFiles.WHATSAPP_ATTACHMENTS,
 backup.extract_files(**MatchFiles.STRAVA_WORKOUTS, output_folder="./output/strava")
 ```
 
+To delete the temporary decrypted copy of the backup's file index as soon as you are finished, use the class
+as a context manager (or call `backup.close()`); otherwise it is only removed when the object is garbage collected:
+```python
+with EncryptedBackup(backup_directory=backup_path, passphrase=passphrase) as backup:
+    backup.extract_file(relative_path=RelativePath.TEXT_MESSAGES, output_filename="./output/sms.db")
+```
+
 ## Alternatives
 
 This library aims to be minimal, providing only what is necessary to extract encrypted files. There are alternatives which claim to offer similar or more advanced functionality:
