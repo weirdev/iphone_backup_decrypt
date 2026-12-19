@@ -92,20 +92,50 @@ class EncryptedBackup:
     def __del__(self):
         self._cleanup()
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()
+
+    def close(self):
+        """
+        Close the decrypted Manifest database and delete its temporary copy.
+
+        Safe to call more than once. The backup can still be used afterwards; the Manifest
+        database will be decrypted again when next needed. Cursors and generators obtained before
+        calling this (e.g. from 'manifest_db_cursor()' or 'get_folders()') are invalidated.
+        Using the class as a context manager calls this automatically on exit.
+        """
+        self._cleanup()
+
     def _cleanup(self):
         # If initialisation never finished, nothing to clean up:
         if not (hasattr(self, '_temp_manifest_db_conn') and hasattr(self, '_temp_decrypted_manifest_db_path')):
             return
-        # Else attempt to clean up the decrypted temporary data, and warn user if it fails:
-        try:
-            if self._temp_manifest_db_conn is not None:
-                self._temp_manifest_db_conn.close()
-            if self._temporary_folder is not None:
-                shutil.rmtree(self._temporary_folder)
-        except Exception:
+        # Else attempt to clean up the decrypted temporary data, and warn user if it fails.
+        # Take ownership of the resources and reset state first, so a failure in one step can neither
+        # skip the deletion of the decrypted data nor leave state that makes later cleanups fail:
+        conn, folder = self._temp_manifest_db_conn, self._temporary_folder
+        self._temp_manifest_db_conn = None
+        self._temporary_folder = None
+        first_error = None
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception as e:
+                first_error = e
+        if folder is not None and os.path.exists(folder):
+            try:
+                shutil.rmtree(folder)
+            except Exception as e:
+                # Keep the folder recorded, so that a later close() can retry the deletion:
+                self._temporary_folder = folder
+                first_error = first_error or e
+        if first_error is not None:
             print("WARN: Cleanup failed. You may want to delete the decrypted temporary file found at:")
             print(f"    '{self._temp_decrypted_manifest_db_path}'")
-            raise
+            raise first_error
 
     def _read_and_unlock_keybag(self):
         if self.keybag and self.keybag.unlocked:
